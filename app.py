@@ -1,0 +1,74 @@
+from flask import Flask, jsonify, render_template
+import subprocess
+import os
+import logging
+
+app = Flask(__name__)
+
+# Configure logging
+logging.basicConfig(level=logging.DEBUG)
+logger = logging.getLogger(__name__)
+
+SCRIPT_PATH = os.path.join(os.path.dirname(__file__), 'get-build-tags.sh')
+
+def get_k8s_data():
+    try:
+        logger.info(f"Executing script: {SCRIPT_PATH}")
+        
+        # Check if script exists
+        if not os.path.exists(SCRIPT_PATH):
+            logger.error(f"Script not found: {SCRIPT_PATH}")
+            return {'error': f'Script not found: {SCRIPT_PATH}'}
+        
+        # Make script executable
+        os.chmod(SCRIPT_PATH, 0o755)
+        
+        result = subprocess.run([SCRIPT_PATH], capture_output=True, text=True, check=True)
+        logger.info(f"Script output: {result.stdout}")
+        
+        if result.stderr:
+            logger.warning(f"Script stderr: {result.stderr}")
+        
+        lines = result.stdout.strip().split('\n')
+        data = []
+        for line in lines:
+            if not line or line.startswith('Debug:') or line.startswith('Fetching'):
+                continue  # Skip debug lines and status messages
+            parts = line.split()
+            # Ensure we have at least 4 parts and it's not a header/separator line
+            if len(parts) >= 4 and parts[0] not in ['SERVICE', '-------', 'Fetching'] and not set(parts[0]) <= set('-'):
+                data.append({
+                    'service': parts[0],
+                    'tag': parts[1],
+                    'status': parts[2],
+                    'age': parts[3]
+                })
+        
+        logger.info(f"Parsed {len(data)} services")
+        return data
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Script execution failed: {e}")
+        logger.error(f"Return code: {e.returncode}")
+        logger.error(f"Stdout: {e.stdout}")
+        logger.error(f"Stderr: {e.stderr}")
+        return {'error': f'Script execution failed: {e.stderr or e.stdout}'}
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        return {'error': str(e)}
+
+@app.route('/api/services')
+def services():
+    logger.info("API endpoint /api/services called")
+    data = get_k8s_data()
+    logger.info(f"Returning data: {data}")
+    return jsonify(data)
+
+
+@app.route('/')
+def index():
+    logger.info("Index page requested")
+    return render_template('index.html')
+
+if __name__ == '__main__':
+    logger.info("Starting Flask application...")
+    app.run(host='0.0.0.0', port=5000, debug=True)

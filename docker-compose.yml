@@ -1,0 +1,12 @@
+services:
+  k8s-dashboard:
+    build: .
+    container_name: k8s-dashboard
+    ports:
+      - "5000:5000"
+    volumes:
+      - $HOME/.kube:/root/.kube
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+      - PYTHONUNBUFFERED=1
