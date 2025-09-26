@@ -61,84 +61,45 @@ to_age() {
   fi
 }
  
-# Fetch Running pods and prepare data
-kubectl get pods -n default -o json \
-| jq -r '.items[]
-    | select(.status.phase=="Running")
-    | {
-        service: (.spec.containers[].image | split("/")[-1] | split(":")[0]),
-        tag: (.spec.containers[].image | split("/")[-1] | split(":")[1]),
-        status: .status.phase,
-        age: .metadata.creationTimestamp
-      }
-    | "\(.service)@@\(.tag)@@\(.status)@@\(.age)"' \
-| sort \
-| awk -F'@@' '
-{
-  key = $1 $2 $3       # BSD awk: concatenate
-  services[key] = $1 "@@" $2 "@@" $3 "@@" $4
-}
-END {
-  printf "%-40s %-50s %-12s %-8s\n", "SERVICE", "TAG", "STATUS", "AGE"
-  printf "%-40s %-50s %-12s %-8s\n", "-------", "---", "------", "---"
-  
-  # Get current time once
-  "date -u +%s" | getline now
-  
-  # Create array to store service data for sorting
-  n = 0
-  for (svc in services) {
-    split(services[svc], fields, "@@")
-    age_ts = fields[4]
+# Print headers
+printf "%-40s %-50s %-12s %-8s\n" "SERVICE" "TAG" "STATUS" "AGE"
+printf "%-40s %-50s %-12s %-8s\n" "-------" "---" "------" "---"
+
+# Get current time once
+current_epoch=$(date +%s)
+
+# Fetch pods and process them
+kubectl get pods -n default -o json | jq -r '
+  .items[] 
+  | select(.status.phase=="Running")
+  | [
+      (.spec.containers[0].image | split("/")[-1] | split(":")[0]),
+      (.spec.containers[0].image | split("/")[-1] | split(":")[1] // "latest"),
+      .status.phase,
+      .metadata.creationTimestamp
+    ]
+  | @tsv
+' | while IFS=$'\t' read -r service tag status timestamp; do
     
-    # Parse the ISO timestamp to epoch seconds (UTC)
-    # Kubernetes timestamps are in UTC format like "2024-09-19T14:30:15Z"
-    gsub(/Z$/, "", age_ts)  # Remove Z if present
-    gsub(/T/, " ", age_ts)  # Replace T with space
+    # Calculate age using GNU date (Linux)
+    if creation_epoch=$(date -d "$timestamp" +%s 2>/dev/null); then
+        age_seconds=$((current_epoch - creation_epoch))
+        
+        if [ $age_seconds -lt 60 ]; then
+            age="${age_seconds}s"
+        elif [ $age_seconds -lt 3600 ]; then
+            age="$((age_seconds / 60))m"
+        elif [ $age_seconds -lt 86400 ]; then
+            age="$((age_seconds / 3600))h"
+        elif [ $age_seconds -lt 31536000 ]; then
+            age="$((age_seconds / 86400))d"
+        else
+            age="$((age_seconds / 31536000))y"
+        fi
+    else
+        age="unknown"
+    fi
     
-    # Convert to epoch time using UTC
-    cmd = "date -u -j -f \"%Y-%m-%d %H:%M:%S\" \"" age_ts "\" \"+%s\" 2>/dev/null"
-    cmd | getline creation_ts
-    close(cmd)
-    
-    if (creation_ts == "" || creation_ts == 0) {
-      # Fallback method for GNU date (Linux)
-      cmd2 = "date -u -d \"" fields[4] "\" \"+%s\" 2>/dev/null"
-      cmd2 | getline creation_ts
-      close(cmd2)
-    }
-    
-    if (creation_ts == "" || creation_ts == 0) creation_ts = now
-    
-    diff = now - creation_ts
-    if (diff < 0) diff = 0
-    
-    if (diff < 60) age = diff "s"
-    else if (diff < 3600) age = int(diff/60) "m"
-    else if (diff < 86400) age = int(diff/3600) "h"
-    else if (diff < 31536000) age = int(diff/86400) "d"
-    else age = int(diff/31536000) "y"
-    
-    # Store data with service name as sort key
-    output_lines[++n] = fields[1] "@@" fields[2] "@@" fields[3] "@@" age
-  }
-  
-  # Manual bubble sort by service name (compatible with all awk versions)
-  for (i = 1; i <= n-1; i++) {
-    for (j = i+1; j <= n; j++) {
-      split(output_lines[i], fields_i, "@@")
-      split(output_lines[j], fields_j, "@@")
-      if (fields_i[1] > fields_j[1]) {
-        temp = output_lines[i]
-        output_lines[i] = output_lines[j]
-        output_lines[j] = temp
-      }
-    }
-  }
-  
-  # Print sorted results
-  for (i = 1; i <= n; i++) {
-    split(output_lines[i], fields, "@@")
-    printf "%-40s %-50s %-12s %-8s\n", fields[1], fields[2], fields[3], fields[4]
-  }
-}'
+    # Output formatted line
+    printf "%-40s %-50s %-12s %-8s\n" "$service" "$tag" "$status" "$age"
+done | sort

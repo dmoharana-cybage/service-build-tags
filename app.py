@@ -45,15 +45,30 @@ def get_k8s_data():
         for line in lines:
             if not line or line.startswith('Debug:') or line.startswith('Fetching'):
                 continue  # Skip debug lines and status messages
-            parts = line.split()
-            # Ensure we have at least 4 parts and it's not a header/separator line
-            if len(parts) >= 4 and parts[0] not in ['SERVICE', '-------', 'Fetching'] and not set(parts[0]) <= set('-'):
-                data.append({
-                    'service': parts[0],
-                    'tag': parts[1],
-                    'status': parts[2],
-                    'age': parts[3]
-                })
+            
+            # Skip header and separator lines
+            if 'SERVICE' in line and 'TAG' in line and 'STATUS' in line and 'AGE' in line:
+                continue
+            if line.strip().replace('-', '').strip() == '':
+                continue
+            if set(line.strip()) <= set('- '):
+                continue
+                
+            # Parse fixed-width columns based on the shell script output format
+            # SERVICE (0-40), TAG (41-91), STATUS (92-104), AGE (105+)
+            if len(line) >= 105:  # Ensure line is long enough to have all columns
+                service = line[0:40].strip()
+                tag = line[41:91].strip() 
+                status = line[92:104].strip()
+                age = line[105:].strip()
+                
+                if service and tag and status and age:  # Ensure all fields have content
+                    data.append({
+                        'service': service,
+                        'tag': tag,
+                        'status': status,
+                        'age': age
+                    })
         
         logger.info(f"Parsed {len(data)} services")
         return data
