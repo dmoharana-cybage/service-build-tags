@@ -11,6 +11,17 @@ logger = logging.getLogger(__name__)
 
 SCRIPT_PATH = os.path.join(os.path.dirname(__file__), 'get-build-tags.sh')
 
+def get_cluster_name():
+    """Get current kubectl cluster name"""
+    try:
+        # Get current context name which often contains the cluster name
+        result = subprocess.run(['kubectl', 'config', 'current-context'], capture_output=True, text=True, check=True)
+        cluster_name = result.stdout.strip()
+        return cluster_name
+    except Exception as e:
+        logger.error(f"Failed to get cluster name: {e}")
+        return 'unknown'
+
 def get_k8s_data():
     try:
         logger.info(f"Executing script: {SCRIPT_PATH}")
@@ -60,8 +71,14 @@ def get_k8s_data():
 def services():
     logger.info("API endpoint /api/services called")
     data = get_k8s_data()
-    logger.info(f"Returning data: {data}")
-    return jsonify(data)
+    cluster_name = get_cluster_name()
+    
+    response = {
+        'cluster': cluster_name,
+        'services': data
+    }
+    logger.info(f"Returning data for cluster: {cluster_name}")
+    return jsonify(response)
 
 
 @app.route('/')

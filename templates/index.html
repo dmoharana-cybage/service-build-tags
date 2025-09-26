@@ -2,19 +2,85 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Kubernetes Service Dashboard</title>
+    <title>Kubernetes Service Dashboard 1</title>
     <style>
         body { font-family: Arial, sans-serif; margin: 40px; background: #f7f7f7; }
-        h2 { color: #2c3e50; }
+        h2 { color: #2c3e50; margin-bottom: 10px; }
+        .context-info { 
+            background: #ecf0f1; 
+            padding: 15px; 
+            border-radius: 5px; 
+            margin-bottom: 20px; 
+            border-left: 4px solid #3498db;
+        }
+        .context-info h3 { margin: 0 0 10px 0; color: #2c3e50; }
+        .context-item { margin: 5px 0; }
+        .context-label { font-weight: bold; color: #34495e; }
+        .context-value { color: #27ae60; font-family: monospace; }
         table { border-collapse: collapse; width: 80%; background: #fff; }
         th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
         th { background: #2c3e50; color: #fff; }
         tr:nth-child(even) { background: #f2f2f2; }
+        
+        /* Loading indicator styles */
+        .loading-container {
+            text-align: center;
+            padding: 40px;
+            background: #fff;
+            border: 1px solid #ddd;
+            width: 80%;
+            box-sizing: border-box;
+        }
+        
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .loading-text {
+            color: #7f8c8d;
+            font-size: 16px;
+        }
+        
+        .error-message {
+            background: #e74c3c;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            width: 80%;
+            box-sizing: border-box;
+        }
+        
+        .hidden {
+            display: none;
+        }
     </style>
 </head>
 <body>
-    <h2>Kubernetes Service Dashboard</h2>
-    <table id="services-table">
+    <h2>Kubernetes Service Dashboard <span id="cluster-info" style="color: #27ae60; font-weight: normal;"></span></h2>
+    
+    <!-- Loading indicator -->
+    <div id="loading-indicator" class="loading-container">
+        <div class="spinner"></div>
+        <div class="loading-text">Loading services...</div>
+    </div>
+    
+    <!-- Error message container -->
+    <div id="error-message" class="error-message hidden"></div>
+    
+    <!-- Services table -->
+    <table id="services-table" class="hidden">
         <thead>
             <tr>
                 <th>Service</th>
@@ -25,17 +91,79 @@
         </thead>
         <tbody></tbody>
     </table>
+    
     <script>
+        function showLoading() {
+            document.getElementById('loading-indicator').classList.remove('hidden');
+            document.getElementById('services-table').classList.add('hidden');
+            document.getElementById('error-message').classList.add('hidden');
+        }
+        
+        function hideLoading() {
+            document.getElementById('loading-indicator').classList.add('hidden');
+        }
+        
+        function showError(message) {
+            const errorDiv = document.getElementById('error-message');
+            errorDiv.textContent = `Error: ${message}`;
+            errorDiv.classList.remove('hidden');
+            document.getElementById('services-table').classList.add('hidden');
+        }
+        
+        function showTable() {
+            document.getElementById('services-table').classList.remove('hidden');
+        }
+        
+        // Show loading initially
+        showLoading();
+        
         fetch('/api/services')
-            .then(res => res.json())
+            .then(res => {
+                if (!res.ok) {
+                    throw new Error(`HTTP error! status: ${res.status}`);
+                }
+                return res.json();
+            })
             .then(data => {
+                hideLoading();
+                
+                // Check if there's an error in the response
+                if (data.error) {
+                    showError(data.error);
+                    return;
+                }
+                
+                // Update cluster info
+                const clusterInfo = document.getElementById('cluster-info');
+                if (data.cluster) {
+                    clusterInfo.textContent = `- ${data.cluster}`;
+                } else if (data.context && data.context.cluster_name) {
+                    clusterInfo.textContent = `- ${data.context.cluster_name}`;
+                }
+                
+                // Update services table
                 const tbody = document.querySelector('#services-table tbody');
                 tbody.innerHTML = '';
-                (Array.isArray(data) ? data : []).forEach(row => {
+                const services = data.services || [];
+                
+                if (services.length === 0) {
                     const tr = document.createElement('tr');
-                    tr.innerHTML = `<td>${row.service}</td><td>${row.tag}</td><td>${row.status}</td><td>${row.age}</td>`;
+                    tr.innerHTML = '<td colspan="4" style="text-align: center; color: #7f8c8d; font-style: italic;">No services found</td>';
                     tbody.appendChild(tr);
-                });
+                } else {
+                    (Array.isArray(services) ? services : []).forEach(row => {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `<td>${row.service}</td><td>${row.tag}</td><td>${row.status}</td><td>${row.age}</td>`;
+                        tbody.appendChild(tr);
+                    });
+                }
+                
+                showTable();
+            })
+            .catch(error => {
+                hideLoading();
+                console.error('Error fetching services:', error);
+                showError(`Failed to load services: ${error.message}`);
             });
     </script>
 </body>
