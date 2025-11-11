@@ -81,23 +81,30 @@ kubectl get pods -n default -o json | jq -r '
   | @tsv
 ' | while IFS=$'\t' read -r service tag status timestamp; do
     
-    # Calculate age using GNU date (Linux)
+    # Calculate age - try GNU date (Linux) first, then BSD date (macOS)
     if creation_epoch=$(date -d "$timestamp" +%s 2>/dev/null); then
+        # GNU date (Linux)
         age_seconds=$((current_epoch - creation_epoch))
-        
-        if [ $age_seconds -lt 60 ]; then
-            age="${age_seconds}s"
-        elif [ $age_seconds -lt 3600 ]; then
-            age="$((age_seconds / 60))m"
-        elif [ $age_seconds -lt 86400 ]; then
-            age="$((age_seconds / 3600))h"
-        elif [ $age_seconds -lt 31536000 ]; then
-            age="$((age_seconds / 86400))d"
-        else
-            age="$((age_seconds / 31536000))y"
-        fi
+    elif creation_epoch=$(date -j -f "%Y-%m-%dT%H:%M:%SZ" "$timestamp" +%s 2>/dev/null); then
+        # BSD date (macOS)
+        age_seconds=$((current_epoch - creation_epoch))
     else
         age="unknown"
+        printf "%-40s %-50s %-12s %-8s\n" "$service" "$tag" "$status" "$age"
+        continue
+    fi
+    
+    # Format age
+    if [ $age_seconds -lt 60 ]; then
+        age="${age_seconds}s"
+    elif [ $age_seconds -lt 3600 ]; then
+        age="$((age_seconds / 60))m"
+    elif [ $age_seconds -lt 86400 ]; then
+        age="$((age_seconds / 3600))h"
+    elif [ $age_seconds -lt 31536000 ]; then
+        age="$((age_seconds / 86400))d"
+    else
+        age="$((age_seconds / 31536000))y"
     fi
     
     # Output formatted line

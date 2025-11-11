@@ -1,4 +1,4 @@
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 import subprocess
 import os
 import logging
@@ -10,6 +10,12 @@ logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
 SCRIPT_PATH = os.path.join(os.path.dirname(__file__), 'get-build-tags.sh')
+
+# Available clusters
+AVAILABLE_CLUSTERS = [
+    'qa-sc-us-k8s-admin',
+    'qa-eus-k8s-admin'
+]
 
 def get_cluster_name():
     """Get current kubectl cluster name"""
@@ -94,6 +100,53 @@ def services():
     }
     logger.info(f"Returning data for cluster: {cluster_name}")
     return jsonify(response)
+
+
+@app.route('/api/clusters')
+def clusters():
+    """Get list of available clusters"""
+    logger.info("API endpoint /api/clusters called")
+    current_cluster = get_cluster_name()
+    return jsonify({
+        'available': AVAILABLE_CLUSTERS,
+        'current': current_cluster
+    })
+
+
+@app.route('/api/switch-cluster', methods=['POST'])
+def switch_cluster():
+    """Switch to a different cluster using kubectx"""
+    try:
+        data = request.get_json()
+        cluster_name = data.get('cluster')
+        
+        if not cluster_name:
+            return jsonify({'error': 'Cluster name is required'}), 400
+        
+        if cluster_name not in AVAILABLE_CLUSTERS:
+            return jsonify({'error': f'Invalid cluster name. Must be one of: {", ".join(AVAILABLE_CLUSTERS)}'}), 400
+        
+        logger.info(f"Switching to cluster: {cluster_name}")
+        
+        # Use kubectx to switch cluster
+        result = subprocess.run(['kubectx', cluster_name], capture_output=True, text=True, check=True)
+        logger.info(f"kubectx output: {result.stdout}")
+        
+        # Verify the switch
+        current_cluster = get_cluster_name()
+        
+        return jsonify({
+            'success': True,
+            'cluster': current_cluster,
+            'message': f'Switched to cluster: {current_cluster}'
+        })
+    except subprocess.CalledProcessError as e:
+        logger.error(f"Failed to switch cluster: {e}")
+        logger.error(f"Stderr: {e.stderr}")
+        return jsonify({'error': f'Failed to switch cluster: {e.stderr}'}), 500
+    except Exception as e:
+        logger.error(f"Unexpected error: {e}")
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/')

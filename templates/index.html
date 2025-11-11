@@ -2,10 +2,51 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Kubernetes Service Dashboard 1</title>
+    <title>Kubernetes Service Dashboard</title>
     <style>
         body { font-family: Arial, sans-serif; margin: 40px; background: #f7f7f7; }
         h2 { color: #2c3e50; margin-bottom: 10px; }
+        
+        .cluster-selector {
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            border-left: 4px solid #3498db;
+        }
+        
+        .cluster-selector label {
+            font-weight: bold;
+            color: #34495e;
+            margin-right: 10px;
+        }
+        
+        .cluster-selector select {
+            padding: 8px 12px;
+            font-size: 14px;
+            border: 2px solid #3498db;
+            border-radius: 4px;
+            background: white;
+            cursor: pointer;
+            min-width: 200px;
+        }
+        
+        .cluster-selector select:hover {
+            border-color: #2980b9;
+        }
+        
+        .cluster-selector select:focus {
+            outline: none;
+            border-color: #2980b9;
+            box-shadow: 0 0 5px rgba(41, 128, 185, 0.5);
+        }
+        
+        .current-cluster {
+            color: #27ae60;
+            font-weight: bold;
+            margin-left: 10px;
+        }
+        
         .context-info { 
             background: #ecf0f1; 
             padding: 15px; 
@@ -62,13 +103,32 @@
             box-sizing: border-box;
         }
         
+        .success-message {
+            background: #27ae60;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+            width: 80%;
+            box-sizing: border-box;
+        }
+        
         .hidden {
             display: none;
         }
     </style>
 </head>
 <body>
-    <h2>Kubernetes Service Dashboard <span id="cluster-info" style="color: #27ae60; font-weight: normal;"></span></h2>
+    <h2>Kubernetes Service Dashboard</h2>
+    
+    <!-- Cluster selector -->
+    <div class="cluster-selector">
+        <label for="cluster-select">Select Cluster:</label>
+        <select id="cluster-select">
+            <option value="">Loading clusters...</option>
+        </select>
+        <span class="current-cluster" id="current-cluster-display"></span>
+    </div>
     
     <!-- Loading indicator -->
     <div id="loading-indicator" class="loading-container">
@@ -78,6 +138,9 @@
     
     <!-- Error message container -->
     <div id="error-message" class="error-message hidden"></div>
+    
+    <!-- Success message container -->
+    <div id="success-message" class="success-message hidden"></div>
     
     <!-- Services table -->
     <table id="services-table" class="hidden">
@@ -93,10 +156,13 @@
     </table>
     
     <script>
+        let currentCluster = null;
+        
         function showLoading() {
             document.getElementById('loading-indicator').classList.remove('hidden');
             document.getElementById('services-table').classList.add('hidden');
             document.getElementById('error-message').classList.add('hidden');
+            document.getElementById('success-message').classList.add('hidden');
         }
         
         function hideLoading() {
@@ -108,63 +174,157 @@
             errorDiv.textContent = `Error: ${message}`;
             errorDiv.classList.remove('hidden');
             document.getElementById('services-table').classList.add('hidden');
+            document.getElementById('success-message').classList.add('hidden');
+        }
+        
+        function showSuccess(message) {
+            const successDiv = document.getElementById('success-message');
+            successDiv.textContent = message;
+            successDiv.classList.remove('hidden');
+            setTimeout(() => {
+                successDiv.classList.add('hidden');
+            }, 3000);
         }
         
         function showTable() {
             document.getElementById('services-table').classList.remove('hidden');
         }
         
-        // Show loading initially
-        showLoading();
-        
-        fetch('/api/services')
-            .then(res => {
-                if (!res.ok) {
-                    throw new Error(`HTTP error! status: ${res.status}`);
-                }
-                return res.json();
-            })
-            .then(data => {
-                hideLoading();
-                
-                // Check if there's an error in the response
-                if (data.error) {
-                    showError(data.error);
-                    return;
-                }
-                
-                // Update cluster info
-                const clusterInfo = document.getElementById('cluster-info');
-                if (data.cluster) {
-                    clusterInfo.textContent = `- ${data.cluster}`;
-                } else if (data.context && data.context.cluster_name) {
-                    clusterInfo.textContent = `- ${data.context.cluster_name}`;
-                }
-                
-                // Update services table
-                const tbody = document.querySelector('#services-table tbody');
-                tbody.innerHTML = '';
-                const services = data.services || [];
-                
-                if (services.length === 0) {
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = '<td colspan="4" style="text-align: center; color: #7f8c8d; font-style: italic;">No services found</td>';
-                    tbody.appendChild(tr);
-                } else {
-                    (Array.isArray(services) ? services : []).forEach(row => {
-                        const tr = document.createElement('tr');
-                        tr.innerHTML = `<td>${row.service}</td><td>${row.tag}</td><td>${row.status}</td><td>${row.age}</td>`;
-                        tbody.appendChild(tr);
+        function loadClusters() {
+            fetch('/api/clusters')
+                .then(res => res.json())
+                .then(data => {
+                    const select = document.getElementById('cluster-select');
+                    select.innerHTML = '';
+                    
+                    data.available.forEach(cluster => {
+                        const option = document.createElement('option');
+                        option.value = cluster;
+                        option.textContent = cluster;
+                        if (cluster === data.current) {
+                            option.selected = true;
+                        }
+                        select.appendChild(option);
                     });
-                }
-                
-                showTable();
+                    
+                    currentCluster = data.current;
+                    updateClusterDisplay(data.current);
+                })
+                .catch(error => {
+                    console.error('Error loading clusters:', error);
+                    showError(`Failed to load clusters: ${error.message}`);
+                });
+        }
+        
+        function updateClusterDisplay(clusterName) {
+            const display = document.getElementById('current-cluster-display');
+            display.textContent = `(Current: ${clusterName})`;
+        }
+        
+        function loadServices() {
+            showLoading();
+            
+            fetch('/api/services')
+                .then(res => {
+                    if (!res.ok) {
+                        throw new Error(`HTTP error! status: ${res.status}`);
+                    }
+                    return res.json();
+                })
+                .then(data => {
+                    hideLoading();
+                    
+                    // Check if there's an error in the response
+                    if (data.error) {
+                        showError(data.error);
+                        return;
+                    }
+                    
+                    // Update cluster info
+                    if (data.cluster) {
+                        currentCluster = data.cluster;
+                        updateClusterDisplay(data.cluster);
+                    }
+                    
+                    // Update services table
+                    const tbody = document.querySelector('#services-table tbody');
+                    tbody.innerHTML = '';
+                    const services = data.services || [];
+                    
+                    if (services.length === 0) {
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = '<td colspan="4" style="text-align: center; color: #7f8c8d; font-style: italic;">No services found</td>';
+                        tbody.appendChild(tr);
+                    } else {
+                        (Array.isArray(services) ? services : []).forEach(row => {
+                            const tr = document.createElement('tr');
+                            tr.innerHTML = `<td>${row.service}</td><td>${row.tag}</td><td>${row.status}</td><td>${row.age}</td>`;
+                            tbody.appendChild(tr);
+                        });
+                    }
+                    
+                    showTable();
+                })
+                .catch(error => {
+                    hideLoading();
+                    console.error('Error fetching services:', error);
+                    showError(`Failed to load services: ${error.message}`);
+                });
+        }
+        
+        function switchCluster(clusterName) {
+            if (clusterName === currentCluster) {
+                return; // Already on this cluster
+            }
+            
+            showLoading();
+            document.getElementById('cluster-select').disabled = true;
+            
+            fetch('/api/switch-cluster', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ cluster: clusterName })
             })
-            .catch(error => {
-                hideLoading();
-                console.error('Error fetching services:', error);
-                showError(`Failed to load services: ${error.message}`);
-            });
+                .then(res => res.json())
+                .then(data => {
+                    if (data.error) {
+                        showError(data.error);
+                        document.getElementById('cluster-select').disabled = false;
+                        hideLoading();
+                        return;
+                    }
+                    
+                    currentCluster = data.cluster;
+                    updateClusterDisplay(data.cluster);
+                    showSuccess(data.message);
+                    
+                    // Reload services after switching
+                    setTimeout(() => {
+                        loadServices();
+                        document.getElementById('cluster-select').disabled = false;
+                    }, 500);
+                })
+                .catch(error => {
+                    hideLoading();
+                    console.error('Error switching cluster:', error);
+                    showError(`Failed to switch cluster: ${error.message}`);
+                    document.getElementById('cluster-select').disabled = false;
+                });
+        }
+        
+        // Event listener for cluster selection
+        document.getElementById('cluster-select').addEventListener('change', function(e) {
+            const selectedCluster = e.target.value;
+            if (selectedCluster) {
+                switchCluster(selectedCluster);
+            }
+        });
+        
+        // Initialize on page load
+        loadClusters();
+        loadServices();
     </script>
 </body>
 </html>
