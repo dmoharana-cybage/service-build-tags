@@ -19,6 +19,11 @@ RUN curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/s
     && chmod +x kubectl \
     && mv kubectl /usr/local/bin/kubectl
 
+# Install kubectx for cluster switching
+RUN curl -LO "https://raw.githubusercontent.com/ahmetb/kubectx/master/kubectx" \
+    && chmod +x kubectx \
+    && mv kubectx /usr/local/bin/kubectx
+
 # Install kubelogin for Azure AD authentication
 RUN curl -LO "https://github.com/Azure/kubelogin/releases/download/v0.1.4/kubelogin-linux-amd64.zip" \
     && apt-get update && apt-get install -y unzip \
